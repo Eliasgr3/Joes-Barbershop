@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local tool cache (contains folder paths from this computer)
+.impeccable/hook.cache.json

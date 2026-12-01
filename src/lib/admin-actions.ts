@@ -4,7 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { athensOffsetMinutes, localDateTimeToUTC } from '@/lib/availability';
+import { TOO_MANY_ATTEMPTS, withinRateLimit } from '@/lib/rate-limit';
 import {
+  appointmentStatusUpdateSchema,
   barberFormSchema,
   manualAppointmentSchema,
   serviceFormSchema,
@@ -12,9 +14,34 @@ import {
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
 
+const SESSION_EXPIRED: ActionResult = {
+  ok: false,
+  message: 'Η σύνδεσή σου έληξε. Συνδέσου ξανά και δοκίμασε πάλι.',
+};
+
+/**
+ * Server actions can be called directly, without opening an admin page, so each one checks the
+ * login itself. The database rules are the second lock. Null means nobody is signed in.
+ */
+async function getAdminClient() {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return user ? supabase : null;
+}
+
+/** Keeps the technical details in the server log and shows the shop a plain message. */
+function saveFailed(action: string, error: { message: string }): ActionResult {
+  console.error(`[admin] ${action} failed:`, error.message);
+  return { ok: false, message: 'Κάτι πήγε στραβά και δεν αποθηκεύτηκε. Δοκίμασε ξανά.' };
+}
+
 export async function signIn(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const email = String(formData.get('email') ?? '');
   const password = String(formData.get('password') ?? '');
+  if (!(await withinRateLimit('login'))) return { ok: false, message: TOO_MANY_ATTEMPTS };
+
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { ok: false, message: 'Λάθος email ή κωδικός.' };
@@ -39,7 +66,8 @@ export async function createService(_prev: ActionResult | null, formData: FormDa
   });
   if (!parsed.success) return { ok: false, message: 'Μη έγκυρα στοιχεία υπηρεσίας.' };
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getAdminClient();
+  if (!supabase) return SESSION_EXPIRED;
   const { error } = await supabase.from('services').insert({
     name: parsed.data.name,
     description: parsed.data.description || null,
@@ -47,7 +75,7 @@ export async function createService(_prev: ActionResult | null, formData: FormDa
     duration_min: parsed.data.durationMin,
     is_active: parsed.data.isActive,
   });
-  if (error) return { ok: false, message: error.message };
+  if (error) return saveFailed('save service', error);
   revalidatePath('/admin/services');
   return { ok: true };
 }
@@ -62,7 +90,8 @@ export async function updateService(id: string, _prev: ActionResult | null, form
   });
   if (!parsed.success) return { ok: false, message: 'Μη έγκυρα στοιχεία υπηρεσίας.' };
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getAdminClient();
+  if (!supabase) return SESSION_EXPIRED;
   const { error } = await supabase
     .from('services')
     .update({
@@ -73,7 +102,7 @@ export async function updateService(id: string, _prev: ActionResult | null, form
       is_active: parsed.data.isActive,
     })
     .eq('id', id);
-  if (error) return { ok: false, message: error.message };
+  if (error) return saveFailed('save service', error);
   revalidatePath('/admin/services');
   return { ok: true };
 }
@@ -87,9 +116,10 @@ export async function createBarber(_prev: ActionResult | null, formData: FormDat
   });
   if (!parsed.success) return { ok: false, message: 'Μη έγκυρο όνομα κουρέα.' };
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getAdminClient();
+  if (!supabase) return SESSION_EXPIRED;
   const { error } = await supabase.from('barbers').insert({ name: parsed.data.name, is_active: parsed.data.isActive });
-  if (error) return { ok: false, message: error.message };
+  if (error) return saveFailed('save barber', error);
   revalidatePath('/admin/barbers');
   return { ok: true };
 }
@@ -101,19 +131,21 @@ export async function updateBarber(id: string, _prev: ActionResult | null, formD
   });
   if (!parsed.success) return { ok: false, message: 'Μη έγκυρο όνομα κουρέα.' };
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getAdminClient();
+  if (!supabase) return SESSION_EXPIRED;
   const { error } = await supabase
     .from('barbers')
     .update({ name: parsed.data.name, is_active: parsed.data.isActive })
     .eq('id', id);
-  if (error) return { ok: false, message: error.message };
+  if (error) return saveFailed('save barber', error);
   revalidatePath('/admin/barbers');
   revalidatePath(`/admin/barbers/${id}`);
   return { ok: true };
 }
 
 export async function setWorkingHours(barberId: string, formData: FormData): Promise<void> {
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getAdminClient();
+  if (!supabase) redirect('/admin/login');
 
   // Replace-all: delete existing rows for this barber, insert the submitted set.
   await supabase.from('barber_working_hours').delete().eq('barber_id', barberId);
@@ -153,7 +185,8 @@ export async function addDayOff(
     if (startTime >= endTime) return { ok: false, message: 'Η ώρα λήξης πρέπει να είναι μετά την ώρα έναρξης.' };
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getAdminClient();
+  if (!supabase) return SESSION_EXPIRED;
   const { error } = await supabase.from('barber_days_off').insert({
     barber_id: barberId,
     off_date: offDate,
@@ -165,7 +198,7 @@ export async function addDayOff(
   if (error) {
     // The partial unique index rejects a second whole-day entry for the same date.
     if (error.code === '23505') return { ok: false, message: 'Αυτή η ημέρα είναι ήδη κλειστή.' };
-    return { ok: false, message: error.message };
+    return saveFailed('add day off', error);
   }
 
   revalidatePath(`/admin/barbers/${barberId}`);
@@ -174,7 +207,8 @@ export async function addDayOff(
 }
 
 export async function removeDayOff(barberId: string, dayOffId: string): Promise<void> {
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getAdminClient();
+  if (!supabase) redirect('/admin/login');
   await supabase.from('barber_days_off').delete().eq('id', dayOffId);
   revalidatePath(`/admin/barbers/${barberId}`);
 }
@@ -203,7 +237,8 @@ export async function createManualAppointment(
   });
   if (!parsed.success) return { ok: false, message: 'Μη έγκυρα στοιχεία ραντεβού.' };
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getAdminClient();
+  if (!supabase) return SESSION_EXPIRED;
   const { data: service } = await supabase
     .from('services')
     .select('price_cents, duration_min')
@@ -230,7 +265,7 @@ export async function createManualAppointment(
 
   if (error) {
     if (error.code === '23P01') return { ok: false, message: 'Αυτή η ώρα είναι ήδη κλεισμένη για αυτόν τον κουρέα.' };
-    return { ok: false, message: error.message };
+    return saveFailed('create appointment', error);
   }
 
   revalidatePath('/admin');
@@ -243,7 +278,10 @@ export async function updateAppointmentStatus(
   appointmentId: string,
   status: 'booked' | 'completed' | 'cancelled' | 'no_show',
 ): Promise<void> {
-  const supabase = await createSupabaseServerClient();
+  if (!appointmentStatusUpdateSchema.safeParse({ status }).success) return;
+
+  const supabase = await getAdminClient();
+  if (!supabase) redirect('/admin/login');
   await supabase.from('appointments').update({ status }).eq('id', appointmentId);
   revalidatePath('/admin');
   revalidatePath('/admin/appointments');

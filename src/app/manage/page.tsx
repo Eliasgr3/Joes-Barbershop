@@ -13,13 +13,15 @@ export default function ManageBookingsPage() {
   const [pending, startTransition] = useTransition();
   const [results, setResults] = useState<FoundBooking[] | null>(null);
   const [searchedFor, setSearchedFor] = useState('');
+  const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const value = phone.trim();
     startTransition(async () => {
       const found = await findBookingsByPhone(value);
-      setResults(found);
+      setBlockedMessage(found.ok ? null : found.message);
+      setResults(found.ok ? found.bookings : null);
       setSearchedFor(value);
     });
   }
@@ -68,6 +70,13 @@ export default function ManageBookingsPage() {
             {pending ? 'Αναζήτηση…' : 'Βρες τα ραντεβού μου'}
           </button>
         </form>
+
+        {blockedMessage && (
+          <p className="flex items-start gap-2 border border-pole/30 bg-pole/5 p-4 text-sm text-pole">
+            <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            {blockedMessage}
+          </p>
+        )}
 
         {results !== null && (
           <div className="rise">

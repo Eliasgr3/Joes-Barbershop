@@ -77,7 +77,7 @@ export function BookingWizard() {
           setErrorMessage(data.message);
           setStep('datetime');
           setState((s) => ({ ...s, timeIso: null }));
-        } else if (data.error === 'booking_not_configured') {
+        } else if (data.error === 'booking_not_configured' || data.error === 'rate_limited') {
           setErrorMessage(data.message);
         } else {
           setErrorMessage('Κάτι πήγε στραβά. Δοκίμασε ξανά ή καλέστε μας.');

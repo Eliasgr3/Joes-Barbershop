@@ -72,6 +72,11 @@ export type Database = {
       appointments: Table<Appointment>;
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      hit_rate_limit: {
+        Args: { p_bucket: string; p_max: number; p_window_seconds: number };
+        Returns: boolean;
+      };
+    };
   };
 };

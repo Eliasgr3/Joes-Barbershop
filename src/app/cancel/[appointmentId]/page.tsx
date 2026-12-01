@@ -2,6 +2,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { isSupabaseConfigured } from '@/lib/config';
+import { isUuid } from '@/lib/validation';
 import { SHOP_INFO, SHOP_TIMEZONE } from '@/lib/constants';
 import { CancelBookingPanel } from '@/components/booking/CancelBookingPanel';
 import { CalendarIcon, CheckIcon, PhoneIcon, RazorIcon } from '@/components/ui/Icon';
@@ -79,12 +80,13 @@ export default async function CancelBookingPage({
     return <NotFound message="Το σύστημα κρατήσεων δεν είναι διαθέσιμο αυτή τη στιγμή." />;
   }
 
-  const supabase = createSupabaseAdminClient();
-  const { data } = await supabase
-    .from('appointments')
-    .select('id, status, starts_at, customer_name, price_cents_at_booking, barber:barbers(name), service:services(name)')
-    .eq('id', appointmentId)
-    .single();
+  const { data } = isUuid(appointmentId)
+    ? await createSupabaseAdminClient()
+        .from('appointments')
+        .select('id, status, starts_at, customer_name, price_cents_at_booking, barber:barbers(name), service:services(name)')
+        .eq('id', appointmentId)
+        .single()
+    : { data: null };
 
   const appointment = data as AppointmentView | null;
 

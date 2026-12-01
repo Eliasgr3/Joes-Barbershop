@@ -1,6 +1,9 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { SHOP_INFO, SHOP_TIMEZONE } from '@/lib/constants';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { isSupabaseConfigured } from '@/lib/config';
+import { isUuid } from '@/lib/validation';
 import { CalendarIcon, CheckIcon, MapPinIcon, PhoneIcon } from '@/components/ui/Icon';
 import { TicketEdge } from '@/components/ui/TicketEdge';
 
@@ -37,10 +40,58 @@ function googleCalendarUrl(args: {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-export default async function ConfirmationPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const params = await searchParams;
+/**
+ * The details come from the saved booking, not from the link. Otherwise anyone could write a
+ * link that shows a made-up "confirmed" booking on the shop's own site.
+ *
+ * The one exception is when the database can't be reached: someone who has just booked must
+ * not be told their booking doesn't exist, so then the details their own page sent are shown.
+ */
+async function loadBooking(params: SearchParams): Promise<SearchParams | null> {
+  if (!isUuid(params.id) || !isSupabaseConfigured()) return null;
 
-  if (!params.barberName || !params.serviceName || !params.startsAt) {
+  const { data, error } = await createSupabaseAdminClient()
+    .from('appointments')
+    .select('id, starts_at, ends_at, price_cents_at_booking, barber:barbers(name), service:services(name)')
+    .eq('id', params.id)
+    .maybeSingle();
+
+  if (error) {
+    console.error('[confirmation] lookup failed:', error.message);
+    return params;
+  }
+
+  const booking = data as {
+    id: string;
+    starts_at: string;
+    ends_at: string;
+    price_cents_at_booking: number;
+    barber: { name: string } | null;
+    service: { name: string } | null;
+  } | null;
+  if (!booking) return null;
+
+  const start = new Date(booking.starts_at);
+  return {
+    id: booking.id,
+    barberName: booking.barber?.name ?? '—',
+    serviceName: booking.service?.name ?? '—',
+    startsAt: start.toISOString(),
+    durationMin: String((new Date(booking.ends_at).getTime() - start.getTime()) / 60_000),
+    priceCents: String(booking.price_cents_at_booking),
+    emailSent: params.emailSent,
+  };
+}
+
+export default async function ConfirmationPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await loadBooking(await searchParams);
+
+  if (
+    !params?.barberName ||
+    !params.serviceName ||
+    !params.startsAt ||
+    Number.isNaN(new Date(params.startsAt).getTime())
+  ) {
     return (
       <main className="flex min-h-screen flex-1 items-center justify-center bg-ink px-6 text-center text-white">
         <div>

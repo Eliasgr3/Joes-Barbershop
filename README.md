@@ -16,14 +16,20 @@ Next.js (App Router) + TypeScript + Tailwind CSS 4 + Supabase (Postgres + Auth) 
    ```
 
 2. **Create a Supabase project** at [supabase.com/dashboard](https://supabase.com/dashboard) (free
-   tier is enough). In the SQL Editor, run the three migration files in order:
+   tier is enough). In the SQL Editor, run the first five migration files in order (0006 comes
+   after step 3, because it needs the admin login to exist):
    - `supabase/migrations/0001_init_schema.sql`
    - `supabase/migrations/0002_rls_policies.sql`
    - `supabase/migrations/0003_seed_data.sql` (seeds the current barber + the real 12-item price list)
+   - `supabase/migrations/0004_partial_time_off.sql`
+   - `supabase/migrations/0005_completed_blocks_slot.sql`
 
 3. **Create the one admin login.** In Supabase → Authentication → Users → Add user, create an
    email/password account for the shop owner. There's no self-serve sign-up page by design — only
-   this one account can reach `/admin`.
+   this one account can reach `/admin`. Then:
+   - In Supabase → Authentication, turn **off** "Allow new users to sign up".
+   - Run `supabase/migrations/0006_security_hardening.sql`. It makes that account the only one
+     with access to the shop's data, and adds the counter behind the limits on repeated attempts.
 
 4. **Copy `.env.example` to `.env.local`** and fill in:
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` — from

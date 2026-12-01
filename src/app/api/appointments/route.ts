@@ -3,6 +3,8 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { computeAvailableSlots, type TimeOff, type WorkingHours } from '@/lib/availability';
 import { bookingRequestSchema } from '@/lib/validation';
 import { sendBookingConfirmationEmail } from '@/lib/email';
+import { TOO_MANY_ATTEMPTS, withinRateLimit } from '@/lib/rate-limit';
+import { BOOKING_HORIZON_DAYS } from '@/lib/constants';
 
 const supabaseConfigured = Boolean(
   process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY,
@@ -10,11 +12,15 @@ const supabaseConfigured = Boolean(
 
 const POSTGRES_EXCLUSION_VIOLATION = '23P01';
 
+// The booking page shows today plus the next 29 days, so the last bookable moment is always
+// under 30 days away. The spare day covers time zones and clock changes.
+const MAX_ADVANCE_MS = (BOOKING_HORIZON_DAYS + 1) * 24 * 60 * 60 * 1000;
+
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const parsed = bookingRequestSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: 'invalid_request', details: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
   }
 
   if (!supabaseConfigured) {
@@ -31,11 +37,16 @@ export async function POST(request: NextRequest) {
   const { barberId, serviceId, startsAt, customerName, customerPhone, customerEmail } = parsed.data;
   const supabase = createSupabaseAdminClient();
 
-  const [{ data: service }, { data: barber }] = await Promise.all([
+  // Checked alongside the lookups, so the limit adds no waiting for real customers.
+  const [allowed, { data: service }, { data: barber }] = await Promise.all([
+    withinRateLimit('booking'),
     supabase.from('services').select('id, name, price_cents, duration_min, is_active').eq('id', serviceId).single(),
     supabase.from('barbers').select('id, name, is_active').eq('id', barberId).single(),
   ]);
 
+  if (!allowed) {
+    return NextResponse.json({ error: 'rate_limited', message: TOO_MANY_ATTEMPTS }, { status: 429 });
+  }
   if (!service || !service.is_active) {
     return NextResponse.json({ error: 'service_unavailable' }, { status: 404 });
   }
@@ -45,6 +56,13 @@ export async function POST(request: NextRequest) {
 
   const startDate = new Date(startsAt);
   const date = startDate.toISOString().slice(0, 10);
+
+  if (startDate.getTime() - Date.now() > MAX_ADVANCE_MS) {
+    return NextResponse.json(
+      { error: 'slot_unavailable', message: 'Αυτή η ημερομηνία δεν είναι ακόμα διαθέσιμη. Διάλεξε άλλη ημέρα.' },
+      { status: 409 },
+    );
+  }
 
   const [{ data: hoursRows }, { data: daysOffRows }, { data: appointmentRows }] = await Promise.all([
     supabase.from('barber_working_hours').select('weekday, start_time, end_time').eq('barber_id', barberId),

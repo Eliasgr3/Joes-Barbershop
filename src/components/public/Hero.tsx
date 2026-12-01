@@ -28,11 +28,11 @@ export function Hero() {
 
         <div className="mt-[30px] flex flex-wrap justify-center gap-x-10 gap-y-5">
           <div>
-            <b className="block font-display text-[27px] font-black leading-[1.1]">12€</b>
+            <b className="block font-display text-[27px] font-black leading-[1.1]">14€</b>
             <span className="mt-[3px] block text-xs text-[#8E8B86]">Κούρεμα</span>
           </div>
           <div>
-            <b className="block font-display text-[27px] font-black leading-[1.1]">14€</b>
+            <b className="block font-display text-[27px] font-black leading-[1.1]">16€</b>
             <span className="mt-[3px] block text-xs text-[#8E8B86]">Με γένια</span>
           </div>
           <div>

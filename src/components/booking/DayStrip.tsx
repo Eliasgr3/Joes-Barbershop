@@ -9,6 +9,7 @@ type Props = {
   onChange: (date: string) => void;
   openWeekdays: number[] | null;
   daysOff: string[];
+  openDates: string[]; // special-hours dates: open even if that weekday is normally closed
 };
 
 function isoDate(d: Date): string {
@@ -39,7 +40,7 @@ function buildDays(): { iso: string; weekday: number; dayNum: string; weekdayLab
   return out;
 }
 
-export function DayStrip({ value, onChange, openWeekdays, daysOff }: Props) {
+export function DayStrip({ value, onChange, openWeekdays, daysOff, openDates }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const days = buildDays();
   const today = days[0]?.iso;
@@ -75,7 +76,8 @@ export function DayStrip({ value, onChange, openWeekdays, daysOff }: Props) {
       <div ref={scroller} className="flex gap-2 overflow-x-auto pb-2">
         {days.map((day) => {
           const closed =
-            (openWeekdays !== null && !openWeekdays.includes(day.weekday)) || daysOff.includes(day.iso);
+            (openWeekdays !== null && !openWeekdays.includes(day.weekday) && !openDates.includes(day.iso)) ||
+            daysOff.includes(day.iso);
           const selected = day.iso === value;
           return (
             <button

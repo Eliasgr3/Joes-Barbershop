@@ -50,7 +50,9 @@ export function DateTimeStep({ barber, service, date, onSelectDate, onSelectTime
   const requestKey = `${barber.id}|${service.id}|${effectiveDate}`;
 
   const [result, setResult] = useState<FetchState>({ forKey: '', slots: null, error: null });
-  const [schedule, setSchedule] = useState<{ weekdays: number[]; daysOff: string[] } | null>(null);
+  const [schedule, setSchedule] = useState<{ weekdays: number[]; daysOff: string[]; openDates: string[] } | null>(
+    null,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -58,7 +60,7 @@ export function DateTimeStep({ barber, service, date, onSelectDate, onSelectTime
       .then((r) => r.json())
       .then((data) => {
         if (!cancelled && Array.isArray(data.weekdays)) {
-          setSchedule({ weekdays: data.weekdays, daysOff: data.daysOff ?? [] });
+          setSchedule({ weekdays: data.weekdays, daysOff: data.daysOff ?? [], openDates: data.openDates ?? [] });
         }
       })
       .catch(() => {});
@@ -109,6 +111,7 @@ export function DateTimeStep({ barber, service, date, onSelectDate, onSelectTime
         onChange={onSelectDate}
         openWeekdays={schedule?.weekdays ?? null}
         daysOff={schedule?.daysOff ?? []}
+        openDates={schedule?.openDates ?? []}
       />
 
       <div className="mt-8">

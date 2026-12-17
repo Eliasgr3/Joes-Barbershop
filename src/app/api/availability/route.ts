@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import { computeAvailableSlots, type TimeOff, type WorkingHours } from '@/lib/availability';
+import { computeAvailableSlots, type SpecialHours, type TimeOff, type WorkingHours } from '@/lib/availability';
 import { availabilityQuerySchema } from '@/lib/validation';
 import { FALLBACK_SERVICES } from '@/lib/fallback-data';
 import { FALLBACK_WORKING_HOURS } from '@/lib/fallback-hours';
@@ -38,21 +38,32 @@ export async function GET(request: NextRequest) {
 
   const supabase = createSupabaseAdminClient();
 
-  const [{ data: service }, { data: hoursRows }, { data: daysOffRows }, { data: appointmentRows }] =
-    await Promise.all([
-      supabase.from('services').select('duration_min').eq('id', serviceId).single(),
-      supabase.from('barber_working_hours').select('weekday, start_time, end_time').eq('barber_id', barberId),
-      supabase.from('barber_days_off').select('*').eq('barber_id', barberId).eq('off_date', date),
-      supabase
-        .from('appointments')
-        .select('starts_at, ends_at')
-        .eq('barber_id', barberId)
-        // A finished visit still used up that time. Only a cancellation (or a no-show,
-        // where the barber deliberately frees the chair) reopens a slot.
-        .in('status', ['booked', 'completed'])
-        .gte('starts_at', `${date}T00:00:00Z`)
-        .lte('starts_at', `${date}T23:59:59Z`),
-    ]);
+  const [
+    { data: service },
+    { data: hoursRows },
+    { data: daysOffRows },
+    { data: specialRows },
+    { data: appointmentRows },
+  ] = await Promise.all([
+    supabase.from('services').select('duration_min').eq('id', serviceId).single(),
+    supabase.from('barber_working_hours').select('weekday, start_time, end_time').eq('barber_id', barberId),
+    supabase.from('barber_days_off').select('*').eq('barber_id', barberId).eq('off_date', date),
+    // If this table isn't set up yet the query just returns nothing and the weekly hours apply.
+    supabase
+      .from('barber_special_hours')
+      .select('special_date, start_time, end_time')
+      .eq('barber_id', barberId)
+      .eq('special_date', date),
+    supabase
+      .from('appointments')
+      .select('starts_at, ends_at')
+      .eq('barber_id', barberId)
+      // A finished visit still used up that time. Only a cancellation (or a no-show,
+      // where the barber deliberately frees the chair) reopens a slot.
+      .in('status', ['booked', 'completed'])
+      .gte('starts_at', `${date}T00:00:00Z`)
+      .lte('starts_at', `${date}T23:59:59Z`),
+  ]);
 
   if (!service) {
     return NextResponse.json({ error: 'service_not_found' }, { status: 404 });
@@ -68,6 +79,11 @@ export async function GET(request: NextRequest) {
     startTime: d.start_time ?? null,
     endTime: d.end_time ?? null,
   }));
+  const specialHours: SpecialHours[] = (specialRows ?? []).map((s) => ({
+    date: s.special_date,
+    startTime: s.start_time,
+    endTime: s.end_time,
+  }));
   const existingAppointments = (appointmentRows ?? []).map((a) => ({
     startsAt: a.starts_at,
     endsAt: a.ends_at,
@@ -76,6 +92,7 @@ export async function GET(request: NextRequest) {
   const slots = computeAvailableSlots({
     workingHours,
     timeOff,
+    specialHours,
     date,
     durationMin: service.duration_min,
     existingAppointments,

@@ -30,6 +30,8 @@ Next.js (App Router) + TypeScript + Tailwind CSS 4 + Supabase (Postgres + Auth) 
    - In Supabase → Authentication, turn **off** "Allow new users to sign up".
    - Run `supabase/migrations/0006_security_hardening.sql`. It makes that account the only one
      with access to the shop's data, and adds the counter behind the limits on repeated attempts.
+   - Run `supabase/migrations/0007_special_hours.sql`. It adds "Ειδικό ωράριο": different hours
+     on specific dates only (longer, shorter, or opening a normally closed day).
 
 4. **Copy `.env.example` to `.env.local`** and fill in:
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` — from

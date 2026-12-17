@@ -1,7 +1,16 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/config';
 import { dedupeCustomers, type KnownCustomer } from '@/lib/customer-search';
-import type { AppointmentStatus, AppointmentWithRelations, Barber, BarberDayOff, BarberWorkingHours, Service } from '@/lib/types';
+import type {
+  AppointmentStatus,
+  AppointmentWithRelations,
+  Barber,
+  BarberDayOff,
+  BarberSpecialHours,
+  BarberWorkingHours,
+  Service,
+} from '@/lib/types';
+import { SHOP_TIMEZONE } from '@/lib/constants';
 
 // Every function here guards on isSupabaseConfigured() and returns an empty/default result
 // instead of throwing: Next.js can render a route's layout and page concurrently, so the
@@ -49,6 +58,28 @@ export async function getDaysOff(barberId: string): Promise<BarberDayOff[]> {
     .eq('barber_id', barberId)
     .order('off_date');
   return data ?? [];
+}
+
+/**
+ * Upcoming special-hours dates for one barber, soonest first. `ready` is false while the
+ * Supabase step that creates the table hasn't been run yet, so the admin can say so plainly.
+ */
+export async function getSpecialHours(barberId: string): Promise<{ rows: BarberSpecialHours[]; ready: boolean }> {
+  if (!isSupabaseConfigured()) return { rows: [], ready: true };
+  const supabase = await createSupabaseServerClient();
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: SHOP_TIMEZONE }).format(new Date());
+  const { data, error } = await supabase
+    .from('barber_special_hours')
+    .select('*')
+    .eq('barber_id', barberId)
+    .gte('special_date', today)
+    .order('special_date');
+  if (error) {
+    const missingTable = error.code === '42P01' || error.code === 'PGRST205';
+    if (!missingTable) console.error('[admin] load special hours failed:', error.message);
+    return { rows: [], ready: !missingTable };
+  }
+  return { rows: data ?? [], ready: true };
 }
 
 /** Everyone who has ever had a booking, most recent first. Feeds the walk-in form's name suggestions. */

@@ -9,9 +9,16 @@ export type ExistingAppointment = { startsAt: string; endsAt: string };
  */
 export type TimeOff = { date: string; startTime: string | null; endTime: string | null };
 
+/**
+ * Different opening hours for one specific date. They replace the weekly hours for that date
+ * only, and can open a day the barber normally doesn't work. Time off still applies on top.
+ */
+export type SpecialHours = { date: string; startTime: string; endTime: string };
+
 type ComputeSlotsArgs = {
   workingHours: WorkingHours[]; // this barber's rows for every weekday they work
   timeOff: TimeOff[]; // full days off and partial blocked windows
+  specialHours?: SpecialHours[]; // one-off hours for specific dates; these win over workingHours
   date: string; // 'YYYY-MM-DD', the day being queried
   durationMin: number; // the selected service's duration
   existingAppointments: ExistingAppointment[]; // this barber's OTHER booked appointments that day
@@ -59,6 +66,7 @@ export function isFullDayOff(timeOff: TimeOff[], date: string): boolean {
 export function computeAvailableSlots({
   workingHours,
   timeOff,
+  specialHours = [],
   date,
   durationMin,
   existingAppointments,
@@ -67,7 +75,7 @@ export function computeAvailableSlots({
   if (isFullDayOff(timeOff, date)) return [];
 
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
-  const hours = workingHours.find((h) => h.weekday === weekday);
+  const hours = specialHours.find((h) => h.date === date) ?? workingHours.find((h) => h.weekday === weekday);
   if (!hours) return [];
 
   const offsetMinutes = athensOffsetMinutes(date);

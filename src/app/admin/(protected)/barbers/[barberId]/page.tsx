@@ -1,9 +1,10 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { getBarberById, getDaysOff, getWorkingHours } from '@/lib/admin-data';
+import { getBarberById, getDaysOff, getSpecialHours, getWorkingHours } from '@/lib/admin-data';
 import { BarberForm } from '@/components/admin/BarberForm';
 import { WeeklyHoursEditor } from '@/components/admin/WeeklyHoursEditor';
 import { DaysOffManager } from '@/components/admin/DaysOffManager';
+import { SpecialHoursManager } from '@/components/admin/SpecialHoursManager';
 import { PageHeader, Panel } from '@/components/admin/Shell';
 import { ChevronLeft } from '@/components/ui/Icon';
 
@@ -16,7 +17,11 @@ export default async function AdminBarberDetailPage({
   const barber = await getBarberById(barberId);
   if (!barber) notFound();
 
-  const [hours, daysOff] = await Promise.all([getWorkingHours(barberId), getDaysOff(barberId)]);
+  const [hours, daysOff, special] = await Promise.all([
+    getWorkingHours(barberId),
+    getDaysOff(barberId),
+    getSpecialHours(barberId),
+  ]);
 
   return (
     <div>
@@ -49,6 +54,17 @@ export default async function AdminBarberDetailPage({
 
         <Panel title="Ρεπό & εξαιρέσεις">
           <DaysOffManager barberId={barberId} daysOff={daysOff} />
+        </Panel>
+      </div>
+
+      <div className="mt-6">
+        <Panel title="Ειδικό ωράριο">
+          <SpecialHoursManager
+            barberId={barberId}
+            weeklyHours={hours}
+            specialHours={special.rows}
+            ready={special.ready}
+          />
         </Panel>
       </div>
     </div>

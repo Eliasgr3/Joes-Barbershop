@@ -27,6 +27,15 @@ export type BarberDayOff = {
   end_time: string | null;
 };
 
+/** Different opening hours for one date only. Replaces the weekly hours for that date. */
+export type BarberSpecialHours = {
+  id: string;
+  barber_id: string;
+  special_date: string; // 'YYYY-MM-DD'
+  start_time: string; // 'HH:MM:SS'
+  end_time: string;
+};
+
 export type Service = {
   id: string;
   name: string;
@@ -68,6 +77,7 @@ export type Database = {
       barbers: Table<Barber>;
       barber_working_hours: Table<BarberWorkingHours>;
       barber_days_off: Table<BarberDayOff>;
+      barber_special_hours: Table<BarberSpecialHours>;
       services: Table<Service>;
       appointments: Table<Appointment>;
     };

@@ -8,9 +8,11 @@ import { TOO_MANY_ATTEMPTS, withinRateLimit } from '@/lib/rate-limit';
 import {
   appointmentStatusUpdateSchema,
   barberFormSchema,
+  isUuid,
   manualAppointmentSchema,
   serviceFormSchema,
 } from '@/lib/validation';
+import { SHOP_TIMEZONE } from '@/lib/constants';
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
 
@@ -210,6 +212,90 @@ export async function removeDayOff(barberId: string, dayOffId: string): Promise<
   const supabase = await getAdminClient();
   if (!supabase) redirect('/admin/login');
   await supabase.from('barber_days_off').delete().eq('id', dayOffId);
+  revalidatePath(`/admin/barbers/${barberId}`);
+}
+
+// ---- Special hours (different hours on specific dates only) ----
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// Enough for a couple of months in one go; more than that is almost certainly a typo in a date.
+const MAX_SPECIAL_DAYS = 92;
+
+function prettyShopDate(iso: string): string {
+  return new Intl.DateTimeFormat('el-GR', {
+    timeZone: SHOP_TIMEZONE,
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).format(new Date(`${iso}T12:00:00Z`));
+}
+
+function isRealDate(iso: string): boolean {
+  if (!ISO_DATE.test(iso)) return false;
+  const d = new Date(`${iso}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
+}
+
+export async function saveSpecialHours(
+  barberId: string,
+  _prev: ActionResult | null,
+  formData: FormData,
+): Promise<ActionResult> {
+  if (!isUuid(barberId)) return { ok: false, message: 'Ο κουρέας δεν βρέθηκε.' };
+
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: SHOP_TIMEZONE }).format(new Date());
+  const dates = [...new Set(formData.getAll('date').map(String))];
+  if (dates.length > MAX_SPECIAL_DAYS) {
+    return { ok: false, message: `Μέχρι ${MAX_SPECIAL_DAYS} ημέρες τη φορά. Διάλεξε μικρότερο διάστημα.` };
+  }
+
+  const rows: { barber_id: string; special_date: string; start_time: string; end_time: string }[] = [];
+  for (const date of dates) {
+    if (!isRealDate(date) || date < today) return { ok: false, message: 'Μη έγκυρη ημερομηνία.' };
+    if (formData.get(`on-${date}`) !== 'on') continue;
+    const start = String(formData.get(`start-${date}`) ?? '');
+    const end = String(formData.get(`end-${date}`) ?? '');
+    if (!HH_MM.test(start) || !HH_MM.test(end)) {
+      return { ok: false, message: `Συμπλήρωσε ώρα από και ώρα έως για ${prettyShopDate(date)}.` };
+    }
+    if (start >= end) {
+      return {
+        ok: false,
+        message: `${prettyShopDate(date)}: η ώρα λήξης πρέπει να είναι μετά την ώρα έναρξης.`,
+      };
+    }
+    rows.push({ barber_id: barberId, special_date: date, start_time: `${start}:00`, end_time: `${end}:00` });
+  }
+  if (rows.length === 0) return { ok: false, message: 'Διάλεξε τουλάχιστον μία ημέρα.' };
+
+  const supabase = await getAdminClient();
+  if (!supabase) return SESSION_EXPIRED;
+  // Saving a date that already has special hours replaces them, so changing them is just saving again.
+  const { error } = await supabase
+    .from('barber_special_hours')
+    .upsert(rows, { onConflict: 'barber_id,special_date' });
+
+  if (error) {
+    if (error.code === '42P01' || error.code === 'PGRST205') {
+      return {
+        ok: false,
+        message: 'Το ειδικό ωράριο δεν έχει ενεργοποιηθεί ακόμα. Χρειάζεται ένα βήμα στο Supabase.',
+      };
+    }
+    return saveFailed('save special hours', error);
+  }
+
+  revalidatePath(`/admin/barbers/${barberId}`);
+  revalidatePath('/admin');
+  return { ok: true };
+}
+
+export async function removeSpecialHours(barberId: string, specialId: string): Promise<void> {
+  const supabase = await getAdminClient();
+  if (!supabase) redirect('/admin/login');
+  if (!isUuid(specialId)) return;
+  await supabase.from('barber_special_hours').delete().eq('id', specialId);
   revalidatePath(`/admin/barbers/${barberId}`);
 }
 

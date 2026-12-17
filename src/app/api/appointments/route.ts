@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import { computeAvailableSlots, type TimeOff, type WorkingHours } from '@/lib/availability';
+import { computeAvailableSlots, type SpecialHours, type TimeOff, type WorkingHours } from '@/lib/availability';
 import { bookingRequestSchema } from '@/lib/validation';
 import { sendBookingConfirmationEmail } from '@/lib/email';
 import { TOO_MANY_ATTEMPTS, withinRateLimit } from '@/lib/rate-limit';
@@ -64,9 +64,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const [{ data: hoursRows }, { data: daysOffRows }, { data: appointmentRows }] = await Promise.all([
+  const [{ data: hoursRows }, { data: daysOffRows }, { data: specialRows }, { data: appointmentRows }] = await Promise.all([
     supabase.from('barber_working_hours').select('weekday, start_time, end_time').eq('barber_id', barberId),
     supabase.from('barber_days_off').select('*').eq('barber_id', barberId).eq('off_date', date),
+    supabase
+      .from('barber_special_hours')
+      .select('special_date, start_time, end_time')
+      .eq('barber_id', barberId)
+      .eq('special_date', date),
     supabase
       .from('appointments')
       .select('starts_at, ends_at')
@@ -87,6 +92,11 @@ export async function POST(request: NextRequest) {
     startTime: d.start_time ?? null,
     endTime: d.end_time ?? null,
   }));
+  const specialHours: SpecialHours[] = (specialRows ?? []).map((s) => ({
+    date: s.special_date,
+    startTime: s.start_time,
+    endTime: s.end_time,
+  }));
   const existingAppointments = (appointmentRows ?? []).map((a) => ({
     startsAt: a.starts_at,
     endsAt: a.ends_at,
@@ -95,6 +105,7 @@ export async function POST(request: NextRequest) {
   const availableSlots = computeAvailableSlots({
     workingHours,
     timeOff,
+    specialHours,
     date,
     durationMin: service.duration_min,
     existingAppointments,

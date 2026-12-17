@@ -28,7 +28,9 @@ Next.js (App Router) + TypeScript + Tailwind CSS 4 + Supabase (Postgres + Auth) 
    email/password account for the shop owner. There's no self-serve sign-up page by design — only
    this one account can reach `/admin`. Then:
    - In Supabase → Authentication, turn **off** "Allow new users to sign up".
-   - Run `supabase/migrations/0006_security_hardening.sql`. It makes that account the only one
+   - Check Authentication → Users, set `expected_accounts` at the top of the admin-list step in
+     `supabase/migrations/0006_security_hardening.sql` to the number of accounts you recognise,
+     then run it. It makes those accounts the only ones
      with access to the shop's data, and adds the counter behind the limits on repeated attempts.
    - Run `supabase/migrations/0007_special_hours.sql`. It adds "Ειδικό ωράριο": different hours
      on specific dates only (longer, shorter, or opening a normally closed day).

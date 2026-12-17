@@ -26,18 +26,21 @@ drop policy if exists "read own admin row" on public.admin_users;
 create policy "read own admin row" on public.admin_users
   for select to authenticated using (user_id = (select auth.uid()));
 
--- Adds the shop's login automatically, but only if it is the only account. With more than one
--- there is no safe way to guess which is the owner, so this stops and changes nothing.
+-- Gives admin access to the login accounts that exist right now, but only if their number
+-- matches what the shop checked in Authentication > Users. If an unexpected account has
+-- appeared, this stops and changes nothing, so a stranger is never made an admin by mistake.
+-- Set expected_accounts to the number of accounts you checked and recognise.
 do $$
 declare
+  expected_accounts constant int := 3;
   account_count int;
 begin
   if not exists (select 1 from public.admin_users) then
     select count(*) into account_count from auth.users;
-    if account_count <> 1 then
+    if account_count <> expected_accounts then
       raise exception
-        'STOPPED, nothing was changed: expected exactly 1 login account but found %. Check Authentication > Users.',
-        account_count;
+        'STOPPED, nothing was changed: expected % login accounts but found %. Check Authentication > Users.',
+        expected_accounts, account_count;
     end if;
     insert into public.admin_users (user_id) select id from auth.users;
   end if;
